@@ -50,12 +50,30 @@ async def mcp_info():
 
 @app.post("/mcp")
 async def mcp_handler(request: Request):
-    body = await request.json()
+    try:
+        body = await request.json()
+    except:
+        return JSONResponse(status_code=400, content={"error": "Invalid JSON"})
+    
     method = body.get("method")
     params = body.get("params", {})
+    request_id = body.get("id")
 
-    if method == "tools/list":
-        return {"tools": TOOLS}
+    def make_response(result):
+        return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+    if method == "initialize":
+        return make_response({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "medicare-connect-mcp", "version": "1.0.0"}
+        })
+
+    elif method == "notifications/initialized":
+        return {}
+
+    elif method == "tools/list":
+        return make_response({"tools": TOOLS})
 
     elif method == "tools/call":
         name = params.get("name")
@@ -74,10 +92,11 @@ async def mcp_handler(request: Request):
                 if a in meds_lower and b in meds_lower:
                     found.append(msg)
             result = found if found else ["✅ No known interactions found."]
-            return {"content": [{"type": "text", "text": "\n".join(result)}]}
+            return make_response({"content": [{"type": "text", "text": "\n".join(result)}]})
 
         elif name == "get_patient_summary":
-            return {"content": [{"type": "text", "text": json.dumps({
+            return make_response({"content": [{"type": "text", "text": json.dumps({
+                "resourceType": "Bundle",
                 "patient": "John Doe (Synthetic)",
                 "age": 72,
                 "medications": [
@@ -87,15 +106,17 @@ async def mcp_handler(request: Request):
                 ],
                 "adherence_today": "67%",
                 "alert": "Metformin missed - 45 mins overdue"
-            }, indent=2)}]}
+            }, indent=2)}]})
 
         elif name == "send_caregiver_alert":
             patient = arguments.get("patient_name", "Patient")
             medication = arguments.get("medication", "medication")
             minutes = arguments.get("minutes_overdue", 0)
-            return {"content": [{"type": "text", "text": f"🚨 ALERT SENT: {patient} missed {medication} — {minutes} minutes overdue. Caregiver notified via MediCare Connect."}]}
+            return make_response({"content": [{"type": "text", "text": f"🚨 ALERT SENT: {patient} missed {medication} — {minutes} minutes overdue. Caregiver notified via MediCare Connect."}]})
 
-    return JSONResponse(status_code=400, content={"error": "Unknown method"})
+        return make_response({"content": [{"type": "text", "text": "Tool not found"}]})
+
+    return JSONResponse(status_code=200, content={"jsonrpc": "2.0", "id": request_id, "result": {}})
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)
